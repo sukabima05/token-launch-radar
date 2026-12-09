@@ -1,0 +1,328 @@
+{
+  "title": "Token Launch Radar — dossier",
+  "bounty": "token-radar-01",
+  "meta": {
+    "generatedBy": "token-radar main.ts (Node 22)",
+    "source": "embedded-sample",
+    "sourceLabel": "embedded sample snapshot",
+    "protocolsInSnapshot": 577,
+    "excludedAsTokenizedOrWrapped": 216,
+    "boardRows": 361,
+    "method": "Implied FDV = TVL × category multiple (from observed FDV/TVL of comparable tokenized protocols) × a bounded 7-day growth adjustment. Radar score (0–100) blends log-scaled TVL (45), category multiple (25), chain spread (15) and annualized fee yield (15). Expected airdrop pool = implied FDV × assumed community allocation for the category. Tokenless = snapshot records no token symbol; wrapped/staked products and children of tokenized parents are excluded."
+  },
+  "top10": [
+    {
+      "rank": 1,
+      "name": "Lighter",
+      "slug": "lighter",
+      "category": "Perpetuals",
+      "chains": [
+        "Ethereum"
+      ],
+      "tvlUsd": 890000000,
+      "fees30dUsd": 9600000,
+      "impliedFdvUsd": 1359386000,
+      "impliedMultiple": 1.4,
+      "expectedAirdropPct": 15,
+      "expectedAirdropUsd": 203907900,
+      "radarScore": 68,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Trade real size weekly (points programs usually weight volume and open interest, not one-off trades)",
+        "Keep margin deposited between sessions; avoid wash trading patterns that sybil filters flag",
+        "Use limit orders and provide liquidity if a maker program exists",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://lighter.xyz"
+    },
+    {
+      "rank": 2,
+      "name": "MetaMask",
+      "slug": "metamask",
+      "category": "Wallet",
+      "chains": [
+        "Ethereum",
+        "Polygon",
+        "BNB Chain",
+        "Arbitrum",
+        "Optimism"
+      ],
+      "tvlUsd": 480000000,
+      "fees30dUsd": 3800000,
+      "impliedFdvUsd": 869184000,
+      "impliedMultiple": 1.8,
+      "expectedAirdropPct": 8,
+      "expectedAirdropUsd": 69534720,
+      "radarScore": 79,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Use the wallet as your daily driver: swaps, bridges and dApp connections through it",
+        "Hold balances and use built-in earn/swap features rather than external routers",
+        "Join beta programs and give product feedback in official channels",
+        "Activity counts on 5 chains (Ethereum, Polygon, BNB Chain, Arbitrum, Optimism); touch more than one",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://metamask.io"
+    },
+    {
+      "rank": 3,
+      "name": "Polymarket",
+      "slug": "polymarket",
+      "category": "Prediction Market",
+      "chains": [
+        "Polygon"
+      ],
+      "tvlUsd": 320000000,
+      "fees30dUsd": 4200000,
+      "impliedFdvUsd": 726880000,
+      "impliedMultiple": 2.2,
+      "expectedAirdropPct": 10,
+      "expectedAirdropUsd": 72688000,
+      "radarScore": 71,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Trade markets regularly with varied sizes; consistency beats one large bet",
+        "Provide liquidity in popular markets if the venue rewards makers",
+        "Create or resolve markets where the platform allows it",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://polymarket.com"
+    },
+    {
+      "rank": 4,
+      "name": "Coinbase Wallet",
+      "slug": "coinbase-wallet",
+      "category": "Wallet",
+      "chains": [
+        "Base",
+        "Ethereum",
+        "Solana"
+      ],
+      "tvlUsd": 340000000,
+      "fees30dUsd": 780000,
+      "impliedFdvUsd": 618120000,
+      "impliedMultiple": 1.8,
+      "expectedAirdropPct": 8,
+      "expectedAirdropUsd": 49449600,
+      "radarScore": 69,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Use the wallet as your daily driver: swaps, bridges and dApp connections through it",
+        "Hold balances and use built-in earn/swap features rather than external routers",
+        "Join beta programs and give product feedback in official channels",
+        "Activity counts on 3 chains (Base, Ethereum, Solana); touch more than one",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://coinbase.com/wallet"
+    },
+    {
+      "rank": 5,
+      "name": "Phantom",
+      "slug": "phantom",
+      "category": "Wallet",
+      "chains": [
+        "Solana",
+        "Ethereum",
+        "Polygon",
+        "Base"
+      ],
+      "tvlUsd": 260000000,
+      "fees30dUsd": 2100000,
+      "impliedFdvUsd": 473616000,
+      "impliedMultiple": 1.8,
+      "expectedAirdropPct": 8,
+      "expectedAirdropUsd": 37889280,
+      "radarScore": 72,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Use the wallet as your daily driver: swaps, bridges and dApp connections through it",
+        "Hold balances and use built-in earn/swap features rather than external routers",
+        "Join beta programs and give product feedback in official channels",
+        "Activity counts on 4 chains (Solana, Ethereum, Polygon, Base); touch more than one",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://phantom.app"
+    },
+    {
+      "rank": 6,
+      "name": "Kalshi",
+      "slug": "kalshi",
+      "category": "Prediction Market",
+      "chains": [
+        "Solana"
+      ],
+      "tvlUsd": 180000000,
+      "fees30dUsd": 1600000,
+      "impliedFdvUsd": 414612000,
+      "impliedMultiple": 2.2,
+      "expectedAirdropPct": 10,
+      "expectedAirdropUsd": 41461200,
+      "radarScore": 66,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Trade markets regularly with varied sizes; consistency beats one large bet",
+        "Provide liquidity in popular markets if the venue rewards makers",
+        "Create or resolve markets where the platform allows it",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://kalshi.com"
+    },
+    {
+      "rank": 7,
+      "name": "Ledger Live",
+      "slug": "ledger-live",
+      "category": "Wallet",
+      "chains": [
+        "Ethereum",
+        "Solana"
+      ],
+      "tvlUsd": 210000000,
+      "fees30dUsd": 310000,
+      "impliedFdvUsd": 379890000,
+      "impliedMultiple": 1.8,
+      "expectedAirdropPct": 8,
+      "expectedAirdropUsd": 30391200,
+      "radarScore": 62,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Use the wallet as your daily driver: swaps, bridges and dApp connections through it",
+        "Hold balances and use built-in earn/swap features rather than external routers",
+        "Join beta programs and give product feedback in official channels",
+        "Activity counts on 2 chains (Ethereum, Solana); touch more than one",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://ledger.com"
+    },
+    {
+      "rank": 8,
+      "name": "OKX Wallet",
+      "slug": "okx-wallet",
+      "category": "Wallet",
+      "chains": [
+        "Ethereum",
+        "Solana",
+        "BNB Chain"
+      ],
+      "tvlUsd": 190000000,
+      "fees30dUsd": 410000,
+      "impliedFdvUsd": 344907000,
+      "impliedMultiple": 1.8,
+      "expectedAirdropPct": 8,
+      "expectedAirdropUsd": 27592560,
+      "radarScore": 65,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Use the wallet as your daily driver: swaps, bridges and dApp connections through it",
+        "Hold balances and use built-in earn/swap features rather than external routers",
+        "Join beta programs and give product feedback in official channels",
+        "Activity counts on 3 chains (Ethereum, Solana, BNB Chain); touch more than one",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://okx.com/web3"
+    },
+    {
+      "rank": 9,
+      "name": "EdgeX",
+      "slug": "edgex",
+      "category": "Perpetuals",
+      "chains": [
+        "Ethereum"
+      ],
+      "tvlUsd": 230000000,
+      "fees30dUsd": 1700000,
+      "impliedFdvUsd": 340193000,
+      "impliedMultiple": 1.4,
+      "expectedAirdropPct": 15,
+      "expectedAirdropUsd": 51028950,
+      "radarScore": 58,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Trade real size weekly (points programs usually weight volume and open interest, not one-off trades)",
+        "Keep margin deposited between sessions; avoid wash trading patterns that sybil filters flag",
+        "Use limit orders and provide liquidity if a maker program exists",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://edgex.exchange"
+    },
+    {
+      "rank": 10,
+      "name": "Extended",
+      "slug": "extended",
+      "category": "Perpetuals",
+      "chains": [
+        "Starknet"
+      ],
+      "tvlUsd": 190000000,
+      "fees30dUsd": 1450000,
+      "impliedFdvUsd": 282758000,
+      "impliedMultiple": 1.4,
+      "expectedAirdropPct": 15,
+      "expectedAirdropUsd": 42413700,
+      "radarScore": 56,
+      "confidence": "high",
+      "whyTokenless": "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
+      "farmPlan": [
+        "Trade real size weekly (points programs usually weight volume and open interest, not one-off trades)",
+        "Keep margin deposited between sessions; avoid wash trading patterns that sybil filters flag",
+        "Use limit orders and provide liquidity if a maker program exists",
+        "Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades"
+      ],
+      "risks": [
+        "Token may never launch; points or usage do not guarantee an airdrop",
+        "Smart-contract and bridge risk on any funds used to farm"
+      ],
+      "url": "https://extended.exchange"
+    }
+  ],
+  "assumptions": [
+    "Category multiples approximate median FDV/TVL of comparable tokenized protocols; they are estimates, not market data.",
+    "Airdrop share assumptions (7–15% by category) reflect typical community allocations at launch.",
+    "A protocol with no recorded symbol may still have announced a token outside the snapshot; the snapshot is the source of truth for this entry."
+  ],
+  "exclusions": "Protocols recording a token symbol, liquid-staking/restaking/staking-pool categories, wrapped/staked-named products, and child products of tokenized parents are excluded."
+}
