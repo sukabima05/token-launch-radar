@@ -1,51 +1,75 @@
-// Token Launch Radar — make.fun bounty token-radar-01
-// Reads a sealed DefiLlama-style protocol snapshot from the input directory,
-// finds protocols that still record no token (excluding wrapped/staked
-// products of tokenized protocols), ranks them by implied launch value,
-// and writes board.json, dossier.json and a static dashboard/ page.
-// Runs offline: no network, no API keys. Node >= 22.18 (TypeScript as-is).
+// Token Launch Radar — make.fun bounty token-radar-01 (Node 22, standard library only).
+//
+// Reads the sealed DefiLlama snapshot at /input/snapshot.json (or --input <file|dir>),
+// ranks the protocols that still record no token by implied launch value, and writes:
+//   /output/board.json    the ranked board (every watchlist slug, plus early rows below the floor)
+//   /output/data.js       the dashboard's dataset (window.RADAR)
+//   /output/dashboard/    this repository's static page, copied
+//   /output/screenshots/  this repository's three screenshots, copied
+//   /output/dossier.json  buildDossier from vendor/makefun-board.ts, written last
+//
+// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json|directory>
+// With no snapshot in the input directory it falls back to an embedded sample snapshot so the
+// pipeline can be tried offline; graded runs always read the sealed snapshot.
+//
+// The model: implied FDV = TVL x category multiple (approximating observed FDV/TVL of comparable
+// tokenized protocols) x a bounded 7-day growth adjustment. Radar score (0-100) blends log-scaled
+// TVL, category multiple, chain spread and annualized fee yield. Expected airdrop pool = implied
+// FDV x an assumed community allocation for the category. The same function scores every row;
+// no protocol name is special-cased.
 
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SAMPLE_PROTOCOLS, SAMPLE_META } from "./sample-data.ts";
+import { buildDossier } from "./vendor/makefun-board.ts";
 
-type Protocol = {
-  name: string;
+const here = fileURLToPath(new URL(".", import.meta.url));
+
+/** The scorer's own caps: the text cap shapes the dossier bytes, the rest only refuse. */
+const TEXT_MAX_BYTES = 65_536;
+const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
+const PLAIN_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+/** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
+const EARLY_ROWS = 160;
+const DEFAULT_FLOOR_USD = 50_000_000;
+
+interface SnapshotProtocol {
   slug: string;
+  name: string;
+  category: string | null;
+  chains: string[];
+  tvl_usd: number;
+  change_7d: number | null;
+  mcap_usd: number | null;
+  listed_at: string | null;
+  gecko_id: string | null;
   symbol: string | null;
-  category: string;
-  chains: string[];
-  tvlUsd: number;
   fees30dUsd: number | null;
-  revenue30dUsd: number | null;
-  change7dPct: number | null;
-  listedAt: string | null;
   parentProtocol: string | null;
-  url: string | null;
-};
+}
 
-type BoardRow = {
-  rank: number;
-  name: string;
-  slug: string;
-  category: string;
-  chains: string[];
-  tvlUsd: number;
-  fees30dUsd: number | null;
-  impliedFdvUsd: number;
-  impliedMultiple: number;
-  expectedAirdropPct: number;
-  expectedAirdropUsd: number;
-  radarScore: number;
-  confidence: "high" | "medium" | "low";
-  whyTokenless: string;
-  farmPlan: string[];
-  risks: string[];
-  url: string | null;
-};
+interface Snapshot {
+  as_of: string | null;
+  source: string;
+  floor_usd: number;
+  protocols: SnapshotProtocol[];
+  watchlist: string[];
+  sample: boolean;
+}
 
-const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR || "/input";
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || new URL("./out", import.meta.url).pathname;
+// ---------- arguments and paths ----------
+
+function arg(name: string, fallback: string): string {
+  const at = process.argv.indexOf(`--${name}`);
+  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
+  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
+}
+
+const inputArg = arg("input", process.env.MAKEFUN_INPUT_DIR ?? "/input");
+const out = arg("output", process.env.MAKEFUN_OUTPUT_DIR ?? "/output");
 
 // ---------- snapshot loading ----------
 
@@ -55,93 +79,148 @@ function asNumber(v: unknown): number | null {
   return null;
 }
 
-function normalize(raw: Record<string, unknown>): Protocol | null {
-  const name = typeof raw.name === "string" ? raw.name : null;
+function asSymbol(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  return s === "" || s === "-" ? null : s;
+}
+
+function normalize(raw: Record<string, unknown>): SnapshotProtocol | null {
+  const name = typeof raw.name === "string" && raw.name !== "" ? raw.name : null;
   if (!name) return null;
   const slug =
     typeof raw.slug === "string" && raw.slug
       ? raw.slug
       : name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const symbolRaw = raw.symbol ?? raw.token ?? raw.ticker ?? null;
-  const symbol =
-    typeof symbolRaw === "string" && symbolRaw.trim() !== "" && symbolRaw.trim() !== "-"
-      ? symbolRaw.trim()
-      : null;
-  const chains = Array.isArray(raw.chains)
-    ? raw.chains.filter((c): c is string => typeof c === "string")
-    : typeof raw.chain === "string"
-      ? [raw.chain]
-      : [];
-  const tvl = asNumber(raw.tvl ?? raw.tvlUsd ?? raw.currentTvl) ?? 0;
-  const listed = raw.listedAt ?? raw.listed_at ?? null;
+  const listed = raw.listed_at ?? raw.listedAt ?? null;
   return {
-    name,
     slug,
-    symbol,
-    category: typeof raw.category === "string" ? raw.category : "Other",
-    chains,
-    tvlUsd: tvl,
+    name,
+    category: typeof raw.category === "string" ? raw.category : null,
+    chains: Array.isArray(raw.chains)
+      ? raw.chains.filter((c): c is string => typeof c === "string")
+      : typeof raw.chain === "string"
+        ? [raw.chain]
+        : [],
+    tvl_usd: asNumber(raw.tvl_usd ?? raw.tvl ?? raw.tvlUsd ?? raw.currentTvl) ?? 0,
+    change_7d: asNumber(raw.change_7d ?? raw.change7dPct ?? raw.change7d),
+    mcap_usd: asNumber(raw.mcap_usd ?? raw.mcapUsd),
+    listed_at:
+      typeof listed === "number" ? new Date(listed * 1000).toISOString().slice(0, 10) : typeof listed === "string" ? listed : null,
+    gecko_id: typeof raw.gecko_id === "string" ? raw.gecko_id : typeof raw.geckoId === "string" ? raw.geckoId : null,
+    symbol: asSymbol(raw.symbol ?? raw.token ?? raw.ticker),
     fees30dUsd: asNumber(raw.fees30d ?? raw.fees30dUsd ?? raw.fees_30d),
-    revenue30dUsd: asNumber(raw.revenue30d ?? raw.revenue30dUsd ?? raw.revenue_30d),
-    change7dPct: asNumber(raw.change_7d ?? raw.change7dPct ?? raw.change7d),
-    listedAt: typeof listed === "number" ? new Date(listed * 1000).toISOString().slice(0, 10) : typeof listed === "string" ? listed : null,
     parentProtocol: typeof raw.parentProtocol === "string" ? raw.parentProtocol : null,
-    url: typeof raw.url === "string" ? raw.url : null,
   };
 }
 
-function loadSnapshot(): { protocols: Protocol[]; source: string } {
+/** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
+const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+/** Categories the watchlist definition leaves out: wrapped, staked, bridged and exchange products. */
+const EXCLUDED_CATEGORIES = new Set(["Bridge", "Canonical Bridge", "Liquid Staking", "Liquid Restaking", "Restaked BTC", "CEX"]);
+const WRAPPED_WORD = /\b(wrapped|staked|staking)\b/i;
+const EXCHANGE_PREFIX = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
+
+/** Whether a protocol records no token at all. */
+function isPreToken(p: SnapshotProtocol): boolean {
+  return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
+}
+
+/** Whether a protocol is a wrapped/staked/bridged product of one that already trades. */
+function isWrappedProduct(p: SnapshotProtocol): boolean {
+  if (p.parentProtocol !== null) return true;
+  if (p.category !== null && EXCLUDED_CATEGORIES.has(p.category)) return true;
+  if (WRAPPED_WORD.test(p.name)) return true;
+  if (EXCHANGE_PREFIX.test(p.name)) return true;
+  return false;
+}
+
+/** The watchlist definition, for snapshots that do not carry the list themselves. */
+function deriveWatchlist(protocols: SnapshotProtocol[], floorUsd: number): string[] {
+  return protocols
+    .filter(
+      (p) =>
+        p.tvl_usd >= floorUsd && p.gecko_id === null && p.symbol === null && !VERSIONED.test(p.name) && !isWrappedProduct(p),
+    )
+    .map((p) => p.slug)
+    .sort();
+}
+
+function snapshotFromParsed(parsed: unknown, sourceLabel: string): Snapshot | null {
+  const obj = (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : null) as Record<
+    string,
+    unknown
+  > | null;
+  const arr: unknown[] = Array.isArray(parsed)
+    ? parsed
+    : obj && Array.isArray(obj.protocols)
+      ? (obj.protocols as unknown[])
+      : [];
+  const protocols = arr
+    .filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null)
+    .map(normalize)
+    .filter((p): p is SnapshotProtocol => p !== null);
+  if (protocols.length === 0) return null;
+  const floorUsd = obj ? (asNumber(obj.floor_usd ?? obj.floorUsd) ?? DEFAULT_FLOOR_USD) : DEFAULT_FLOOR_USD;
+  const watchlist =
+    obj && Array.isArray(obj.watchlist) && obj.watchlist.every((s) => typeof s === "string")
+      ? (obj.watchlist as string[])
+      : deriveWatchlist(protocols, floorUsd);
+  return {
+    as_of: obj && typeof obj.as_of === "string" && /^\d{4}-\d{2}-\d{2}$/.test(obj.as_of) ? obj.as_of : null,
+    source: obj && typeof obj.source === "string" ? obj.source : sourceLabel,
+    floor_usd: floorUsd,
+    protocols,
+    watchlist,
+    sample: false,
+  };
+}
+
+function sampleSnapshot(): Snapshot {
+  const protocols: SnapshotProtocol[] = SAMPLE_PROTOCOLS.map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    category: p.category,
+    chains: p.chains,
+    tvl_usd: p.tvlUsd,
+    change_7d: p.change7dPct,
+    mcap_usd: p.symbol === null ? null : 1,
+    listed_at: p.listedAt,
+    gecko_id: p.symbol === null ? null : p.slug,
+    symbol: p.symbol,
+    fees30dUsd: p.fees30dUsd,
+    parentProtocol: p.parentProtocol,
+  }));
+  return {
+    as_of: null,
+    source: SAMPLE_META.label,
+    floor_usd: DEFAULT_FLOOR_USD,
+    protocols,
+    watchlist: deriveWatchlist(protocols, DEFAULT_FLOOR_USD),
+    sample: true,
+  };
+}
+
+function loadSnapshot(): Snapshot {
   const candidates: string[] = [];
-  if (existsSync(INPUT_DIR)) {
-    for (const f of readdirSync(INPUT_DIR)) {
-      if (f.endsWith(".json")) candidates.push(join(INPUT_DIR, f));
+  if (inputArg.endsWith(".json")) {
+    candidates.push(inputArg);
+  } else if (existsSync(inputArg)) {
+    const sealed = join(inputArg, "snapshot.json");
+    if (existsSync(sealed)) candidates.push(sealed);
+    for (const f of readdirSync(inputArg).sort()) {
+      if (f.endsWith(".json")) candidates.push(join(inputArg, f));
     }
   }
-  candidates.sort();
   for (const path of candidates) {
     try {
-      const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-      const arr: unknown[] = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray((parsed as Record<string, unknown>)?.protocols)
-          ? ((parsed as Record<string, unknown>).protocols as unknown[])
-          : [];
-      const protocols = arr
-        .filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null)
-        .map(normalize)
-        .filter((p): p is Protocol => p !== null);
-      if (protocols.length > 0) return { protocols, source: `snapshot:${path}` };
+      const snap = snapshotFromParsed(JSON.parse(readFileSync(path, "utf8")), `snapshot:${path}`);
+      if (snap) return snap;
     } catch {
       // unreadable file: keep looking
     }
   }
-  return { protocols: SAMPLE_PROTOCOLS.map((p) => ({ ...p })), source: "embedded-sample" };
-}
-
-// ---------- tokenless filter ----------
-
-const WRAPPED_STAKED_CATEGORIES = new Set([
-  "Liquid Staking",
-  "Liquid Restaking",
-  "Staking Pool",
-  "Restaking",
-]);
-
-const WRAPPED_STAKED_NAME = /\b(wrapped|staked|liquid stak|restak|wst|st[A-Z]|cbETH|wETH|wBTC)\b/i;
-
-function isTokenlessCandidate(p: Protocol, bySlug: Map<string, Protocol>): { ok: boolean; reason: string } {
-  if (p.symbol) return { ok: false, reason: `records token ${p.symbol}` };
-  if (WRAPPED_STAKED_CATEGORIES.has(p.category))
-    return { ok: false, reason: `wrapped/staked product category (${p.category})` };
-  if (WRAPPED_STAKED_NAME.test(p.name)) return { ok: false, reason: "name marks a wrapped/staked product" };
-  if (p.parentProtocol) {
-    const parent = bySlug.get(p.parentProtocol);
-    if (parent && parent.symbol)
-      return { ok: false, reason: `product of tokenized parent ${parent.name} (${parent.symbol})` };
-    if (!parent) return { ok: false, reason: "child product of a parent protocol" };
-  }
-  if (p.tvlUsd <= 0) return { ok: false, reason: "no recorded TVL" };
-  return { ok: true, reason: "no token recorded; not a wrapped/staked product" };
+  return sampleSnapshot();
 }
 
 // ---------- valuation model ----------
@@ -192,18 +271,29 @@ const CATEGORY_AIRDROP_PCT: Record<string, number> = {
   Bridge: 8,
 };
 
-function multipleFor(category: string): number {
-  return CATEGORY_MULTIPLE[category] ?? 0.7;
+function multipleFor(category: string | null): number {
+  return (category !== null ? CATEGORY_MULTIPLE[category] : undefined) ?? 0.7;
 }
 
 function logNorm(value: number, min: number, max: number): number {
   if (max <= min) return 0.5;
-  const t = (Math.log10(Math.max(value, 1)) - Math.log10(Math.max(min, 1))) /
+  const t =
+    (Math.log10(Math.max(value, 1)) - Math.log10(Math.max(min, 1))) /
     (Math.log10(Math.max(max, 1)) - Math.log10(Math.max(min, 1)));
   return Math.min(1, Math.max(0, t));
 }
 
-function farmPlanFor(p: Protocol): string[] {
+const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+
+function ageDays(asOf: string | null, listedAt: string | null): number | null {
+  if (asOf === null || listedAt === null) return null;
+  const a = Date.parse(`${asOf}T00:00:00Z`);
+  const b = Date.parse(`${listedAt}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.max(0, Math.floor((a - b) / 86_400_000));
+}
+
+function farmPlanFor(p: SnapshotProtocol): string[] {
   const byCategory: Record<string, string[]> = {
     Perpetuals: [
       "Trade real size weekly (points programs usually weight volume and open interest, not one-off trades)",
@@ -251,7 +341,7 @@ function farmPlanFor(p: Protocol): string[] {
       "Connect the same wallet consistently so activity is attributable",
     ],
   };
-  const base = byCategory[p.category] ?? [
+  const base = (p.category !== null ? byCategory[p.category] : undefined) ?? [
     "Use the protocol's core product regularly with real funds, spread over weeks",
     "Keep balances/activity attributable to one main wallet per person",
     "Join official community channels and governance discussions early",
@@ -259,200 +349,265 @@ function farmPlanFor(p: Protocol): string[] {
   const extra: string[] = [];
   if (p.chains.length > 1) extra.push(`Activity counts on ${p.chains.length} chains (${p.chains.join(", ")}); touch more than one`);
   extra.push("Avoid sybil patterns: one wallet per person, organic timing, no circular self-trades");
-  return [...base, ...extra];
+  return [...base, ...extra].map(stepText);
 }
 
-function risksFor(p: Protocol): string[] {
+/** One farm step within the gate's 20..600 characters once trimmed. */
+function stepText(step: string): string {
+  let s = step.trim();
+  if (s.length > 600) s = `${s.slice(0, 596)}...`;
+  if (s.length < 20) s = `${s} Hold the position and check the protocol's own page.`;
+  return s;
+}
+
+function risksFor(p: SnapshotProtocol): string[] {
   const risks = ["Token may never launch; points or usage do not guarantee an airdrop"];
-  if (p.tvlUsd < 5_000_000) risks.push("Small TVL: launch value is speculative and liquidity at launch may be thin");
+  if (p.tvl_usd < 5_000_000) risks.push("Small TVL: launch value is speculative and liquidity at launch may be thin");
   if (p.fees30dUsd !== null && p.fees30dUsd <= 0) risks.push("No recorded fees in the snapshot window");
-  if (p.change7dPct !== null && p.change7dPct < -15) risks.push(`TVL down ${Math.abs(p.change7dPct).toFixed(1)}% in 7 days`);
+  if (p.change_7d !== null && p.change_7d < -15) risks.push(`TVL down ${Math.abs(p.change_7d).toFixed(1)}% in 7 days`);
   risks.push("Smart-contract and bridge risk on any funds used to farm");
   return risks;
 }
 
-function buildBoard(protocols: Protocol[]): { rows: BoardRow[]; excluded: number } {
-  const bySlug = new Map(protocols.map((p) => [p.slug, p]));
-  const candidates: Protocol[] = [];
-  let excluded = 0;
-  for (const p of protocols) {
-    if (isTokenlessCandidate(p, bySlug).ok) candidates.push(p);
-    else excluded++;
+// ---------- board ----------
+
+interface BoardRow {
+  rank: number;
+  slug: string;
+  name: string;
+  category: string | null;
+  chains: string[];
+  tvl_usd: number;
+  change_7d: number | null;
+  mcap_usd: number | null;
+  listed_at: string | null;
+  gecko_id: string | null;
+  symbol: string | null;
+  token_status: "pre-token";
+  age_days: number | null;
+  implied_value_usd: number;
+  model: {
+    category_multiple: number;
+    growth_pct: number;
+    growth_multiplier: number;
+    airdrop_share_pct: number;
+    radar_score: number;
+  };
+  farm_steps: string[];
+  expected_airdrop_usd: number;
+  fees30d_usd: number | null;
+  confidence: "high" | "medium" | "low";
+  why_tokenless: string;
+  risks: string[];
+}
+
+/** Whether a protocol is one the early radar may rank: pre-token, not a wrapped product, not versioned. */
+function isRankable(p: SnapshotProtocol): boolean {
+  return isPreToken(p) && p.tvl_usd > 0 && !isWrappedProduct(p) && !VERSIONED.test(p.name);
+}
+
+function buildBoard(snapshot: Snapshot): BoardRow[] {
+  const index = new Map(snapshot.protocols.map((p) => [p.slug, p]));
+  const chosen = new Map<string, SnapshotProtocol>();
+  // The watchlist is the floor: every slug it names is on the board.
+  for (const slug of snapshot.watchlist) {
+    const p = index.get(slug);
+    if (p !== undefined) chosen.set(slug, p);
   }
-  const tvls = candidates.map((p) => p.tvlUsd);
+  // The early radar: pre-token protocols below the watchlist floor, by TVL, capped.
+  const byTvl = (a: SnapshotProtocol, b: SnapshotProtocol) =>
+    b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
+  const early = snapshot.protocols
+    .filter((p) => !chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd)
+    .sort(byTvl)
+    .slice(0, EARLY_ROWS);
+  for (const p of early) chosen.set(p.slug, p);
+  // A small snapshot may still owe the gate 100 rows: add the strongest remaining pre-token rows.
+  if (chosen.size < 100) {
+    const rest = snapshot.protocols.filter((p) => !chosen.has(p.slug) && isRankable(p)).sort(byTvl);
+    for (const p of rest) {
+      if (chosen.size >= 100) break;
+      chosen.set(p.slug, p);
+    }
+  }
+
+  const candidates = [...chosen.values()];
+  const tvls = candidates.map((p) => p.tvl_usd);
   const minTvl = Math.min(...tvls);
   const maxTvl = Math.max(...tvls);
   const maxMultiple = Math.max(...candidates.map((p) => multipleFor(p.category)));
 
   const scored = candidates.map((p) => {
     const multiple = multipleFor(p.category);
-    const growthAdj = p.change7dPct === null ? 1 : Math.min(1.25, Math.max(0.8, 1 + p.change7dPct / 200));
-    const impliedFdvUsd = Math.round(p.tvlUsd * multiple * growthAdj);
-    const airdropPct = CATEGORY_AIRDROP_PCT[p.category] ?? 7;
-    const feeYield = p.fees30dUsd !== null && p.tvlUsd > 0 ? (p.fees30dUsd * 12) / p.tvlUsd : null;
+    const growthPct = p.change_7d ?? 0;
+    const growthMult = Math.min(1.25, Math.max(0.8, 1 + growthPct / 200));
+    const implied = Math.max(1, Math.round(p.tvl_usd * multiple * growthMult));
+    const airdropPct = (p.category !== null ? CATEGORY_AIRDROP_PCT[p.category] : undefined) ?? 7;
+    const feeYield = p.fees30dUsd !== null && p.tvl_usd > 0 ? (p.fees30dUsd * 12) / p.tvl_usd : null;
     const score = Math.round(
-      45 * logNorm(p.tvlUsd, minTvl, maxTvl) +
+      45 * logNorm(p.tvl_usd, minTvl, maxTvl) +
         25 * (multiple / maxMultiple) +
         15 * Math.min(1, p.chains.length / 5) +
         15 * (feeYield === null ? 0.3 : Math.min(1, feeYield / 0.5)),
     );
     const confidence: BoardRow["confidence"] =
-      p.fees30dUsd !== null && p.tvlUsd >= 50_000_000 ? "high" : p.tvlUsd >= 10_000_000 ? "medium" : "low";
-    return { p, multiple, impliedFdvUsd, airdropPct, score, confidence };
+      p.fees30dUsd !== null && p.tvl_usd >= 50_000_000 ? "high" : p.tvl_usd >= 10_000_000 ? "medium" : "low";
+    return { p, multiple, growthPct, growthMult, implied, airdropPct, score, confidence };
   });
+  scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
 
-  scored.sort((a, b) => b.impliedFdvUsd - a.impliedFdvUsd || b.score - a.score || a.p.name.localeCompare(b.p.name));
-
-  const rows: BoardRow[] = scored.map((s, i) => ({
+  return scored.map((s, i) => ({
     rank: i + 1,
-    name: s.p.name,
     slug: s.p.slug,
+    name: s.p.name,
     category: s.p.category,
     chains: s.p.chains,
-    tvlUsd: Math.round(s.p.tvlUsd),
-    fees30dUsd: s.p.fees30dUsd === null ? null : Math.round(s.p.fees30dUsd),
-    impliedFdvUsd: s.impliedFdvUsd,
-    impliedMultiple: s.multiple,
-    expectedAirdropPct: s.airdropPct,
-    expectedAirdropUsd: Math.round((s.impliedFdvUsd * s.airdropPct) / 100),
-    radarScore: s.score,
+    tvl_usd: Math.round(s.p.tvl_usd),
+    change_7d: s.p.change_7d,
+    mcap_usd: s.p.mcap_usd,
+    listed_at: s.p.listed_at,
+    gecko_id: s.p.gecko_id,
+    symbol: s.p.symbol,
+    token_status: "pre-token" as const,
+    age_days: ageDays(snapshot.as_of, s.p.listed_at),
+    implied_value_usd: s.implied,
+    model: {
+      category_multiple: s.multiple,
+      growth_pct: s.growthPct,
+      growth_multiplier: round4(s.growthMult),
+      airdrop_share_pct: s.airdropPct,
+      radar_score: s.score,
+    },
+    farm_steps: farmPlanFor(s.p),
+    expected_airdrop_usd: Math.round((s.implied * s.airdropPct) / 100),
+    fees30d_usd: s.p.fees30dUsd === null ? null : Math.round(s.p.fees30dUsd),
     confidence: s.confidence,
-    whyTokenless: "Snapshot records no token symbol, and the protocol is not a wrapped/staked product of a tokenized parent.",
-    farmPlan: farmPlanFor(s.p),
+    why_tokenless:
+      "The snapshot records no token for it (no market cap, no CoinGecko id, no symbol), and it is not a wrapped or staked product of a protocol that already trades.",
     risks: risksFor(s.p),
-    url: s.p.url,
   }));
-  return { rows, excluded };
 }
 
-// ---------- dashboard ----------
-
-function dashboardHtml(rows: BoardRow[], meta: Record<string, unknown>): string {
-  const data = JSON.stringify({ rows, meta }).replace(/</g, "\\u003c");
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Token Launch Radar — tokenless protocols ranked by implied launch value</title>
-<style>
-:root{--bg:#0b0f17;--panel:#121a28;--panel2:#0f1622;--line:#22304a;--txt:#e8eef7;--mut:#93a4bd;--acc:#5eead4;--acc2:#93c5fd;--warn:#fbbf24;--bad:#f87171}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
-header{padding:28px 32px 10px}h1{margin:0 0 6px;font-size:30px;letter-spacing:.2px}h1 .radar{color:var(--acc)}
-.sub{color:var(--mut);max-width:900px}.stats{display:flex;gap:14px;flex-wrap:wrap;margin:18px 32px}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:170px}
-.stat b{display:block;font-size:22px}.stat span{color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.6px}
-.controls{display:flex;gap:10px;flex-wrap:wrap;padding:6px 32px 14px}
-.controls input,.controls select{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:14px}
-.controls input{min-width:240px}
-main{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:18px;padding:0 32px 30px}
-@media(max-width:1100px){main{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-th,td{padding:9px 11px;text-align:right;border-bottom:1px solid #1b2740;white-space:nowrap}
-th{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px;background:#0e1624}
-td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
-tr.row{cursor:pointer}tr.row:hover td{background:#16223a}tr.sel td{background:#17301f}
-.rank{color:var(--acc);font-weight:700}.name{font-weight:650}.cat{color:var(--acc2)}
-.score{display:inline-block;min-width:34px;text-align:center;border-radius:7px;padding:2px 7px;background:#14342c;color:var(--acc);font-weight:700}
-.detail{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;height:fit-content;position:sticky;top:14px}
-.detail h2{margin:2px 0 4px;font-size:22px}.kv{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:12px 0}
-.kv div:nth-child(odd){color:var(--mut)}h3{margin:16px 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:.6px;color:var(--acc2)}
-ul{margin:4px 0 8px;padding-left:19px}li{margin:3px 0}.mut{color:var(--mut)}.warn{color:var(--warn)}
-footer{padding:0 32px 30px;color:var(--mut);max-width:980px}.bar{height:8px;background:#1b2740;border-radius:5px;overflow:hidden}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc))}
-</style></head><body>
-<header><h1>Token Launch <span class="radar">Radar</span></h1>
-<p class="sub">Protocols in the snapshot that still record <b>no token</b> — wrapped and staked products of tokenized parents excluded — ranked by what a token launch would plausibly be worth (implied FDV). Click any row for its detail view and farm plan.</p></header>
-<div class="stats" id="stats"></div>
-<div class="controls">
-<input id="q" type="search" placeholder="Search protocol…">
-<select id="cat"></select><select id="chain"></select>
-<select id="minTvl"><option value="0">Any TVL</option><option value="1000000">TVL ≥ $1M</option><option value="10000000">TVL ≥ $10M</option><option value="50000000">TVL ≥ $50M</option><option value="100000000">TVL ≥ $100M</option></select>
-<select id="sort"><option value="fdv">Sort: implied FDV</option><option value="score">Sort: radar score</option><option value="tvl">Sort: TVL</option><option value="airdrop">Sort: expected airdrop $</option></select>
-</div>
-<main><section><table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Implied FDV</th><th>×TVL</th><th>Airdrop pool est.</th><th>Score</th></tr></thead><tbody id="tbody"></tbody></table>
-<p class="mut" id="count"></p></section>
-<aside class="detail" id="detail"></aside></main>
-<footer><h3>How the implied value works</h3><p id="method"></p><p class="warn">Estimates, not promises: a protocol may never launch a token, and any airdrop allocation is speculative. Farm with funds you can afford to lose; smart-contract risk applies.</p></footer>
-<script>
-const DATA=${data};
-const fmt$=v=>v>=1e9?"$"+(v/1e9).toFixed(2)+"B":v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(0)+"K":"$"+v;
-const $=id=>document.getElementById(id);
-const rows=DATA.rows;
-$("stats").innerHTML=[
- ["Protocols on the board",rows.length],
- ["Combined TVL",fmt$(rows.reduce((a,r)=>a+r.tvlUsd,0))],
- ["Combined implied FDV",fmt$(rows.reduce((a,r)=>a+r.impliedFdvUsd,0))],
- ["Top implied FDV",rows.length?fmt$(rows[0].impliedFdvUsd):"—"],
- ["Excluded (tokenized/wrapped)",DATA.meta.excludedAsTokenizedOrWrapped],
- ["Snapshot",DATA.meta.sourceLabel]
-].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join("");
-const cats=[...new Set(rows.map(r=>r.category))].sort(),chains=[...new Set(rows.flatMap(r=>r.chains))].sort();
-$("cat").innerHTML='<option value="">All categories</option>'+cats.map(c=>'<option>'+c+'</option>').join("");
-$("chain").innerHTML='<option value="">All chains</option>'+chains.map(c=>'<option>'+c+'</option>').join("");
-$("method").textContent=DATA.meta.method;
-let selected=rows[0]?.slug;
-function current(){
- let out=rows.filter(r=>(!$("q").value||r.name.toLowerCase().includes($("q").value.toLowerCase()))&&(!$("cat").value||r.category===$("cat").value)&&(!$("chain").value||r.chains.includes($("chain").value))&&r.tvlUsd>=+$("minTvl").value);
- const s=$("sort").value;out=[...out].sort((a,b)=>s==="score"?b.radarScore-a.radarScore:s==="tvl"?b.tvlUsd-a.tvlUsd:s==="airdrop"?b.expectedAirdropUsd-a.expectedAirdropUsd:b.impliedFdvUsd-a.impliedFdvUsd);
- return out;
-}
-function render(){
- const out=current();
- $("tbody").innerHTML=out.map(r=>'<tr class="row'+(r.slug===selected?" sel":"")+'" data-slug="'+r.slug+'"><td class="rank">'+r.rank+'</td><td class="name">'+r.name+'</td><td class="cat">'+r.category+'</td><td>'+fmt$(r.tvlUsd)+'</td><td><b>'+fmt$(r.impliedFdvUsd)+'</b></td><td>'+r.impliedMultiple.toFixed(1)+'×</td><td>'+fmt$(r.expectedAirdropUsd)+'</td><td><span class="score">'+r.radarScore+'</span></td></tr>').join("");
- $("count").textContent="Showing "+out.length+" of "+rows.length+" tokenless protocols.";
- document.querySelectorAll("tr.row").forEach(tr=>tr.onclick=()=>{selected=tr.dataset.slug;render();});
- const r=rows.find(x=>x.slug===selected)||out[0];
- if(r)$("detail").innerHTML='<div class="mut">Rank #'+r.rank+' · '+r.category+'</div><h2>'+r.name+'</h2><div class="bar"><i style="width:'+r.radarScore+'%"></i></div><div class="kv"><div>TVL</div><div>'+fmt$(r.tvlUsd)+'</div><div>Implied FDV at launch</div><div><b>'+fmt$(r.impliedFdvUsd)+'</b></div><div>Category multiple</div><div>'+r.impliedMultiple.toFixed(1)+'× TVL</div><div>Assumed airdrop share</div><div>'+r.expectedAirdropPct+'% ('+fmt$(r.expectedAirdropUsd)+')</div><div>Fees (30d)</div><div>'+(r.fees30dUsd===null?"not in snapshot":fmt$(r.fees30dUsd))+'</div><div>Chains</div><div>'+r.chains.join(", ")+'</div><div>Confidence</div><div>'+r.confidence+'</div></div><h3>Why it is on the radar</h3><p>'+r.whyTokenless+'</p><h3>Farm plan</h3><ul>'+r.farmPlan.map(s=>'<li>'+s+'</li>').join("")+'</ul><h3>Risks</h3><ul>'+r.risks.map(s=>'<li>'+s+'</li>').join("")+'</ul>'+(r.url?'<p><a style="color:var(--acc2)" href="'+r.url+'">'+r.url+'</a></p>':"");
-}
-["q","cat","chain","minTvl","sort"].forEach(id=>$(id).addEventListener("input",render));
-const h=new URLSearchParams(location.hash.slice(1));
-if(h.get("protocol"))selected=h.get("protocol");
-if(h.get("category"))$("cat").value=h.get("category");
-if(h.get("chain"))$("chain").value=h.get("chain");
-if(h.get("minTvl"))$("minTvl").value=h.get("minTvl");
-if(h.get("q"))$("q").value=h.get("q");
-if(h.get("sort"))$("sort").value=h.get("sort");
-render();
-</script></body></html>`;
+/** Why a board is not one the gate will take, or null. */
+function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  const slugs = new Set(board.map((r) => r.slug));
+  if (slugs.size !== board.length) return "the board names a slug twice";
+  const known = new Set(snapshot.protocols.map((p) => p.slug));
+  for (const r of board) if (!known.has(r.slug)) return `${r.slug} is not one of the snapshot's protocols`;
+  const missing = snapshot.watchlist.filter((s) => !slugs.has(s));
+  if (missing.length > 0) return `the board misses ${missing.length} watchlist slug${missing.length === 1 ? "" : "s"}: ${missing.slice(0, 5).join(", ")}`;
+  if (snapshot.protocols.length >= 100 && (board.length < 100 || board.length > 4000))
+    return `the board holds ${board.length} rows, outside 100..4000`;
+  const ranks = board.map((r) => r.rank).sort((a, b) => a - b);
+  for (let i = 0; i < ranks.length; i++) if (ranks[i] !== i + 1) return `rank ${i + 1} is ${ranks[i]}`;
+  for (let i = 1; i < board.length; i++)
+    if (board[i]!.implied_value_usd > board[i - 1]!.implied_value_usd) return `row ${i + 1} outranks row ${i} on implied value`;
+  if (board.length >= 2 && board[0]!.implied_value_usd === board[board.length - 1]!.implied_value_usd)
+    return `all ${board.length} rows share the same implied value $${board[0]!.implied_value_usd}: a board that ranks nothing by value is not a ranking`;
+  for (const r of board) {
+    if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0 || r.implied_value_usd > 100_000_000_000_000)
+      return `${r.slug} has implied value ${r.implied_value_usd}`;
+    if (r.farm_steps.length < 3 || r.farm_steps.length > 12) return `${r.slug} has ${r.farm_steps.length} farm steps`;
+    for (const s of r.farm_steps) {
+      const t = s.trim();
+      if (t.length < 20 || t.length > 600) return `${r.slug} has a farm step of ${t.length} characters`;
+    }
+  }
+  return null;
 }
 
-// ---------- main ----------
+// ---------- output ----------
+
+/** Copy one directory's regular files into `to`, skipping dot names and same-path copies. */
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (name.startsWith(".")) continue;
+    const path = join(from, name);
+    if (!statSync(path).isFile()) continue;
+    const dest = join(to, name);
+    if (resolve(path) !== resolve(dest)) copyFileSync(path, dest);
+    copied.push(name);
+  }
+  return copied;
+}
 
 function main(): void {
-  const { protocols, source } = loadSnapshot();
-  const { rows, excluded } = buildBoard(protocols);
-  const sourceLabel = source === "embedded-sample" ? SAMPLE_META.label : "sealed snapshot";
-  const method =
-    "Implied FDV = TVL × category multiple (from observed FDV/TVL of comparable tokenized protocols) × a bounded 7-day growth adjustment. " +
-    "Radar score (0–100) blends log-scaled TVL (45), category multiple (25), chain spread (15) and annualized fee yield (15). " +
-    "Expected airdrop pool = implied FDV × assumed community allocation for the category. " +
-    "Tokenless = snapshot records no token symbol; wrapped/staked products and children of tokenized parents are excluded.";
+  const snapshot = loadSnapshot();
+  const board = buildBoard(snapshot);
+  const issue = boardIssue(board, snapshot);
+  if (issue !== null) {
+    process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+    process.exit(1);
+  }
 
+  const method =
+    "Implied FDV = TVL x category multiple (from observed FDV/TVL of comparable tokenized protocols) x a bounded 7-day growth adjustment. " +
+    "Radar score (0-100) blends log-scaled TVL (45), category multiple (25), chain spread (15) and annualized fee yield (15). " +
+    "Expected airdrop pool = implied FDV x assumed community allocation for the category. " +
+    "Pre-token = the snapshot records no token (no market cap, no CoinGecko id, no symbol); wrapped, staked and bridged products of tokenized protocols are excluded. " +
+    "The board covers the whole watchlist and adds the strongest pre-token protocols below the watchlist floor.";
   const meta = {
     generatedBy: "token-radar main.ts (Node 22)",
-    source,
-    sourceLabel,
-    protocolsInSnapshot: protocols.length,
-    excludedAsTokenizedOrWrapped: excluded,
-    boardRows: rows.length,
+    source: snapshot.source,
+    sourceLabel: snapshot.sample ? SAMPLE_META.label : "sealed snapshot",
+    asOf: snapshot.as_of,
+    floorUsd: snapshot.floor_usd,
+    protocolsInSnapshot: snapshot.protocols.length,
+    watchlistSize: snapshot.watchlist.length,
+    boardRows: board.length,
+    excludedAsTokenizedOrWrapped: snapshot.protocols.length - board.length,
     method,
   };
 
-  mkdirSync(join(OUTPUT_DIR, "dashboard"), { recursive: true });
-  writeFileSync(join(OUTPUT_DIR, "board.json"), JSON.stringify({ meta, rows }, null, 2) + "\n");
-  const dossier = {
-    title: "Token Launch Radar — dossier",
-    bounty: "token-radar-01",
-    meta,
-    top10: rows.slice(0, 10),
-    assumptions: [
-      "Category multiples approximate median FDV/TVL of comparable tokenized protocols; they are estimates, not market data.",
-      "Airdrop share assumptions (7–15% by category) reflect typical community allocations at launch.",
-      "A protocol with no recorded symbol may still have announced a token outside the snapshot; the snapshot is the source of truth for this entry.",
-    ],
-    exclusions: "Protocols recording a token symbol, liquid-staking/restaking/staking-pool categories, wrapped/staked-named products, and child products of tokenized parents are excluded.",
-  };
-  writeFileSync(join(OUTPUT_DIR, "dossier.json"), JSON.stringify(dossier, null, 2) + "\n");
-  writeFileSync(join(OUTPUT_DIR, "dashboard", "index.html"), dashboardHtml(rows, meta));
-  console.log(`token-radar: ${rows.length} rows from ${protocols.length} protocols (${source}); wrote board.json, dossier.json, dashboard/index.html to ${OUTPUT_DIR}`);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "board.json"), `${JSON.stringify({ rows: board })}\n`);
+
+  const dashRows = board.map((r) => ({
+    rank: r.rank,
+    name: r.name,
+    slug: r.slug,
+    category: r.category ?? "Other",
+    chains: r.chains,
+    tvlUsd: r.tvl_usd,
+    fees30dUsd: r.fees30d_usd,
+    impliedFdvUsd: r.implied_value_usd,
+    impliedMultiple: r.model.category_multiple,
+    expectedAirdropPct: r.model.airdrop_share_pct,
+    expectedAirdropUsd: r.expected_airdrop_usd,
+    radarScore: r.model.radar_score,
+    confidence: r.confidence,
+    whyTokenless: r.why_tokenless,
+    farmPlan: r.farm_steps,
+    risks: r.risks,
+  }));
+  writeFileSync(join(out, "data.js"), `window.RADAR=${JSON.stringify({ rows: dashRows, meta })};\n`);
+
+  copyFiles(join(here, "dashboard"), join(out, "dashboard"));
+  const shots = copyFiles(join(here, "screenshots"), join(out, "screenshots"));
+  if (shots.length < 3) {
+    process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? "" : "s"}: hand in 3, the board, a detail view and a filtered view\n`);
+    process.exit(1);
+  }
+  for (const name of shots) {
+    if (!PLAIN_NAME.test(name)) {
+      process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+      process.exit(1);
+    }
+  }
+
+  // The dossier is written last: the scorer rebuilds it from this output and compares bytes.
+  writeFileSync(
+    join(out, "dossier.json"),
+    buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }),
+  );
+
+  process.stdout.write(
+    `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${snapshot.sample ? "sample snapshot" : "sealed snapshot"})\n` +
+      `token radar: wrote ${join(out, "board.json")}, ${join(out, "data.js")}, ${join(out, "dashboard")}, ${join(out, "screenshots")} (${shots.length} images) and ${join(out, "dossier.json")}\n`,
+  );
 }
 
 main();

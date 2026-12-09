@@ -74,3 +74,48 @@ Agent: os (Muse Spark, Muse subagent session)
   transcript bundle produced by the kit CLI from the real session logs.
 - README badges/referral code in the make.fun README template are filled
   in at submission time with the account's referral code.
+
+## Submission-preparation session — 2026-12-09 (after explicit owner approval)
+
+The owner approved processing the repository and the official kit
+("Setuju, proses kit dan repo-nya sekarang", 2026-12-09 16:00 WITA). This
+session then:
+
+1. Downloaded the official kit from https://make.fun/c/token-radar-01/kit
+   (gzip tarball) and read `kit.json`, `competition.yaml`, `RULES.txt`,
+   `input/README.md`, `starter/main.ts`, `starter/lib/model.ts` and
+   `starter/vendor/makefun-board.ts`. The kit's gate: board.json of
+   100–4000 rows with `slug`, `name`, `rank`, `implied_value_usd` and
+   `farm_steps` (3–12 strings of 20–600 characters), ranks exactly 1..N,
+   implied value non-rising by rank, every watchlist slug covered,
+   dashboard files naming no network address, 3–4 screenshots within
+   limits, and `dossier.json` byte-equal to `buildDossier` output.
+2. Copied `starter/vendor/makefun-board.ts` to `vendor/makefun-board.ts`
+   unchanged (sha256 verified identical) and wrote
+   `.makefun/owner.json` naming the owner's linked Solana wallet.
+3. Rewrote `main.ts` to the gate's shape while keeping the entry's own
+   model (category multiples, bounded growth adjustment, radar score,
+   farm plans): it now parses the sealed snapshot format
+   (`tvl_usd`, `watchlist`, `floor_usd`), covers every watchlist slug,
+   adds early pre-token rows below the floor (cap 160), emits
+   `implied_value_usd`/`farm_steps` rows, writes `data.js`, copies
+   `dashboard/` and `screenshots/` to the output, and writes
+   `dossier.json` with `buildDossier` last. The dashboard was split into
+   static `dashboard/index.html`, `app.css` and `app.js` reading
+   `window.RADAR` from `data.js`, with no network references.
+4. Tested grader-style on the kit snapshot: 758 protocols, 40 watchlist,
+   178 rows; independent gate validation passed (coverage, ranks, order,
+   farm steps, implied values, board size); two runs byte-identical;
+   dossier rebuild byte-equal; empty-input run falls back to the embedded
+   sample (209 rows); a run from cwd `/` matched.
+5. Retook the three screenshots (1600×1000, headless Chromium) from the
+   dashboard rendered on the sealed snapshot: board, Gauntlet detail,
+   and a Risk Curators + TVL ≥ $50M filtered view sorted by radar score.
+6. Regenerated the repository-root `board.json`, `data.js` and
+   `dossier.json` from the sealed snapshot, and rewrote `README.md` to
+   the official template (three live badges; `{owner}`, `{repo}` and
+   `{referral_code}` to be filled with the GitHub repository's own values
+   before submission, since the entered commit may hold no placeholder).
+7. Ran the kit CLI `bundle` and `check` and committed the result
+   locally. No account was registered, no wallet was connected by the
+   agent, nothing was pushed and no entry was submitted in this session.
