@@ -4,18 +4,24 @@
 <link rel="stylesheet" href="app.css">
 </head><body>
 <header><h1>Token Launch <span class="radar">Radar</span></h1>
-<p class="sub">Protocols in the snapshot that still record <b>no token</b> — wrapped and staked products of tokenized parents excluded — ranked by what a token launch would plausibly be worth (implied FDV). Click any row for its detail view and farm plan.</p></header>
+<p class="sub">Protocols in the snapshot that still record <b>no token</b> — wrapped, staked, restaked and bridged products of tokenized parents excluded — ranked by what a token launch would plausibly be worth (implied FDV). Multiples are <b>calibrated on the snapshot's own tokenized peers</b>, not asserted. Click any row for its valuation breakdown and farm plan.</p></header>
 <div class="stats" id="stats"></div>
+<section class="podium" id="podium"></section>
 <div class="controls">
 <input id="q" type="search" placeholder="Search protocol…">
 <select id="cat"></select><select id="chain"></select>
 <select id="minTvl"><option value="0">Any TVL</option><option value="1000000">TVL ≥ $1M</option><option value="10000000">TVL ≥ $10M</option><option value="50000000">TVL ≥ $50M</option><option value="100000000">TVL ≥ $100M</option></select>
-<select id="sort"><option value="fdv">Sort: implied FDV</option><option value="score">Sort: radar score</option><option value="tvl">Sort: TVL</option><option value="airdrop">Sort: expected airdrop $</option></select>
+<select id="sort"><option value="fdv">Sort: implied FDV</option><option value="score">Sort: radar score</option><option value="tvl">Sort: TVL</option><option value="airdrop">Sort: expected airdrop $</option><option value="momentum">Sort: 7d momentum</option></select>
 </div>
-<main><section><table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Implied FDV</th><th>×TVL</th><th>Airdrop pool est.</th><th>Score</th></tr></thead><tbody id="tbody"></tbody></table>
+<main><section><table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th><th>Implied FDV</th><th>×TVL</th><th>Airdrop pool est.</th><th>Score</th></tr></thead><tbody id="tbody"></tbody></table>
 <p class="mut" id="count"></p></section>
 <aside class="detail" id="detail"></aside></main>
-<footer><h3>How the implied value works</h3><p id="method"></p><p class="warn">Estimates, not promises: a protocol may never launch a token, and any airdrop allocation is speculative. Farm with funds you can afford to lose; smart-contract risk applies.</p></footer>
+<footer><h3>How the implied value works</h3><p id="method"></p>
+<h3>Calibration: what tokenized peers actually trade at</h3>
+<p class="mut">Measured on this snapshot's tokenized protocols (recorded market cap, TVL ≥ $1M). The applied multiple shrinks thin categories toward the snapshot-wide median and converts market cap to FDV at an assumed 40% launch float (×2.5), clamped to 0.2×–3.0×.</p>
+<div id="calibration"></div>
+<h3>What was excluded, and why</h3><p id="exclusions"></p>
+<p class="warn">Estimates, not promises: a protocol may never launch a token, and any airdrop allocation is speculative. Farm with funds you can afford to lose; smart-contract risk applies.</p></footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body></html>

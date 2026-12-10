@@ -22,3 +22,13 @@ tr.row{cursor:pointer}tr.row:hover td{background:#16223a}tr.sel td{background:#1
 ul{margin:4px 0 8px;padding-left:19px}li{margin:3px 0}.mut{color:var(--mut)}.warn{color:var(--warn)}
 footer{padding:0 32px 30px;color:var(--mut);max-width:980px}.bar{height:8px;background:#1b2740;border-radius:5px;overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc))}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:0 32px 16px}
+@media(max-width:900px){.podium{grid-template-columns:1fr}}
+.pod{background:linear-gradient(160deg,#14243d,#101a2c);border:1px solid var(--line);border-radius:14px;padding:16px;cursor:pointer}
+.pod:hover{border-color:var(--acc)}.podrank{color:var(--acc);font-weight:800;font-size:13px;letter-spacing:1px}
+.podname{font-size:20px;font-weight:750;margin:2px 0}.podcat{color:var(--acc2);font-size:13px}
+.podfdv{font-size:26px;font-weight:800;margin:8px 0 2px}.podsub{color:var(--mut);font-size:13px}
+.up{color:#4ade80}.down{color:var(--bad)}
+.eq{background:#0e1c2e;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:12px 0;font-size:13.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.chip{background:#14342c;color:var(--acc);border:1px solid #1f4d3f;border-radius:999px;padding:3px 9px;font-size:12px}
+table.cal{margin:10px 0}table.cal td:first-child{text-align:left}
