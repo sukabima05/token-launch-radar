@@ -1,27 +1,69 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Token Launch Radar — tokenless protocols ranked by implied launch value</title>
+<title>Token Launch Radar — pre-token protocols ranked by implied launch value</title>
 <link rel="stylesheet" href="app.css">
 </head><body>
-<header><h1>Token Launch <span class="radar">Radar</span></h1>
-<p class="sub">Protocols in the snapshot that still record <b>no token</b> — wrapped, staked, restaked and bridged products of tokenized parents excluded — ranked by what a token launch would plausibly be worth (implied FDV). Multiples are <b>calibrated on the snapshot's own tokenized peers</b>, not asserted. Click any row for its valuation breakdown and farm plan.</p></header>
-<div class="stats" id="stats"></div>
-<section class="podium" id="podium"></section>
-<div class="controls">
-<input id="q" type="search" placeholder="Search protocol…">
-<select id="cat"></select><select id="chain"></select>
-<select id="minTvl"><option value="0">Any TVL</option><option value="1000000">TVL ≥ $1M</option><option value="10000000">TVL ≥ $10M</option><option value="50000000">TVL ≥ $50M</option><option value="100000000">TVL ≥ $100M</option></select>
-<select id="sort"><option value="fdv">Sort: implied FDV</option><option value="score">Sort: radar score</option><option value="tvl">Sort: TVL</option><option value="airdrop">Sort: expected airdrop $</option><option value="momentum">Sort: 7d momentum</option></select>
-</div>
-<main><section><table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th><th>Implied FDV</th><th>×TVL</th><th>Airdrop pool est.</th><th>Score</th></tr></thead><tbody id="tbody"></tbody></table>
-<p class="mut" id="count"></p></section>
-<aside class="detail" id="detail"></aside></main>
-<footer><h3>How the implied value works</h3><p id="method"></p>
-<h3>Calibration: what tokenized peers actually trade at</h3>
-<p class="mut">Measured on this snapshot's tokenized protocols (recorded market cap, TVL ≥ $1M). The applied multiple shrinks thin categories toward the snapshot-wide median and converts market cap to FDV at an assumed 40% launch float (×2.5), clamped to 0.2×–3.0×.</p>
-<div id="calibration"></div>
-<h3>What was excluded, and why</h3><p id="exclusions"></p>
-<p class="warn">Estimates, not promises: a protocol may never launch a token, and any airdrop allocation is speculative. Farm with funds you can afford to lose; smart-contract risk applies.</p></footer>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> Token Launch Radar</div>
+  <nav><a href="#/" id="nav-board">Board</a><a href="#/method" id="nav-method">Method &amp; calibration</a></nav>
+  <div class="snap" id="snapmeta"></div>
+</header>
+
+<main id="view-board">
+  <section class="hero">
+    <div>
+      <h1 id="headline">Pre-token protocols, ranked by implied launch value</h1>
+      <p class="lede" id="lede"></p>
+      <p class="formula">Implied value = <b>TVL</b> × <b>category multiple</b> (median market-cap/TVL of the snapshot's own tokenized peers) × <b>growth factor</b> (7-day TVL change) × <b>maturity factor</b> (time run with no token). Open any protocol for its equation, peer evidence and farm plan.</p>
+    </div>
+  </section>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="spot" id="spotlight"></section>
+
+  <section class="controls" aria-label="Board filters">
+    <label>Search<input id="q" type="search" placeholder="Name, category or chain"></label>
+    <label>Category<select id="cat"></select></label>
+    <label>Chain<select id="chain"></select></label>
+    <label>Minimum TVL<select id="minTvl"><option value="0">Any TVL</option><option value="10000000">≥ $10M</option><option value="50000000">≥ $50M (watchlist floor)</option><option value="100000000">≥ $100M</option><option value="500000000">≥ $500M</option></select></label>
+    <label class="check"><input id="wlOnly" type="checkbox"> Watchlist only</label>
+    <div class="count" id="count"></div>
+  </section>
+
+  <section class="boardwrap">
+    <table class="board">
+      <thead><tr>
+        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th data-sort="tvl">TVL</th>
+        <th data-sort="change7d">7d</th><th data-sort="age">Age</th><th data-sort="implied">Implied value</th>
+        <th data-sort="multiple">×TVL</th><th data-sort="airdrop">Airdrop pool*</th><th data-sort="score">Score</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <p class="note">* Airdrop pool is a scenario: implied value × an assumed community allocation for the category. It is not a promise that any token or airdrop exists. Click a row for the full valuation breakdown and farm plan. “Age” is days since DefiLlama began tracking the protocol — time run with no token recorded.</p>
+  </section>
+</main>
+
+<main id="view-detail" hidden></main>
+
+<main id="view-method" hidden>
+  <h1>Method &amp; calibration</h1>
+  <p class="lede">The radar reads one sealed snapshot of every protocol DefiLlama tracks at $5M+ TVL and answers: which of them still record no token, what would a launch plausibly be worth, and what should a reader do to farm each one?</p>
+  <section class="cards3">
+    <div class="card"><h3>1 · Who is on the board</h3><p id="m-board"></p></div>
+    <div class="card"><h3>2 · The value model</h3><p>Implied value = TVL × category multiple × growth factor × maturity factor. The multiple is measured, not asserted: for each category, the median market-cap/TVL of its tokenized peers in this snapshot, winsorized and shrunk toward the snapshot median when peers are few. Growth factor = 1 + clamp(7-day change, −40%, +80%) × 0.5. Maturity rises 0.85 → 1.15 over three years with no token. Peer quartiles give the low/high scenario band on every detail page.</p></div>
+    <div class="card"><h3>3 · Farm plans</h3><p>Each plan is derived from the protocol's own record: capital scales with its TVL, the qualifying window lengthens for younger protocols, gas follows its chains, and every step states its cost and time. Plans assume one wallet per person and sustained weekly activity — the pattern pre-token programs actually reward.</p></div>
+  </section>
+  <h2>Calibration: what tokenized peers trade at</h2>
+  <p class="mut" id="m-cal-note"></p>
+  <div id="m-cal"></div>
+  <h2>Live-token protocols set aside</h2>
+  <p class="mut">These protocols already record a token, so they are not ranked — they are the evidence the multiples are calibrated on. The board ranks only protocols that record no token.</p>
+  <div id="m-live"></div>
+  <h2>Reading the numbers</h2>
+  <p class="mut">“Records no token” is DefiLlama's record, not proof: a protocol on the board may have a token its record does not carry. Implied values are this radar's model claim, never a promise; a protocol may never launch. Farm only with funds you can afford to lose — smart-contract, bridge and depeg risk apply, and never pay anyone to “claim” an airdrop.</p>
+</main>
+
+<footer>Token Launch Radar · model <span id="footmodel"></span> · built from the sealed DefiLlama snapshot · estimates, not promises</footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body></html>
