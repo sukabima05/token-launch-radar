@@ -807,7 +807,7 @@ function main(): void {
     watchlist_size: snapshot.watchlist.length,
     rows: board,
   };
-  writeFileSync(join(out, "board.json"), JSON.stringify(boardDoc, null, 1) + "\n", "utf8");
+  writeFileSync(join(out, "board.json"), JSON.stringify(boardDoc) + "\n", "utf8");
 
   const dashRows = board.map((r) => ({
     rank: r.rank,
