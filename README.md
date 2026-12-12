@@ -60,7 +60,7 @@ snapshot so the whole pipeline can be tried offline.
   products, versioned pools, exchange prefixes). The sealed watchlist is
   always carried in full; every other rankable protocol is ranked too,
   above or below the floor.
-- **Implied launch value** (model radar-2) = TVL × category multiple ×
+- **Implied launch value** (model radar-3) = TVL × category multiple ×
   growth factor × maturity factor. The multiple is measured on the
   snapshot itself: 128 tokenized peers (recorded market cap, TVL ≥ $5M)
   give a per-category median market-cap/TVL, winsorized to [0.02×, 2.5×],
@@ -77,7 +77,18 @@ snapshot so the whole pipeline can be tried offline.
   with TVL ($100–$1,000), the qualifying window is 12–20 weeks by age, gas
   follows its chains, and every step states its cost and time.
 - **Airdrop pool scenario** = implied value × assumed community allocation
-  for the category (6–15%), always labelled an assumption.
+  for the category (6–15%), always labelled an assumption. Each row also
+  carries its named peer evidence and the scenario value of a 0.001% /
+  0.01% / 0.1% share of that pool, so farming expected value is explicit.
+- **Validation (radar-3)**: the model is backtested leave-one-out on the
+  tokenized peers — each peer valued as if pre-token, multiple calibrated
+  on all other peers, prediction vs recorded market cap. On current
+  DefiLlama peers (113 tested): Spearman rank correlation 0.42, median
+  prediction within 4.2× of the recorded cap, 25% within 2×, and the
+  low–high scenario band contains the recorded cap for 41% of peers.
+  `main.ts` recomputes this on the sealed snapshot and the dashboard's
+  method page shows it — the ordering carries signal, point values are
+  wide, which is why every row shows a band instead of a promise.
 
 Estimates, not promises: a protocol may never launch a token. Farm only
 with funds you can afford to lose; smart-contract risk applies.

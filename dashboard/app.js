@@ -54,6 +54,7 @@
     ["Combined TVL", fmt$(sum(function (r) { return r.tvlUsd; }))],
     ["Combined implied value", fmt$(sum(function (r) { return r.impliedUsd; }))],
     ["Tokenized peers calibrating", meta.peerCount],
+    ["Backtest rank corr.", meta.validation ? meta.validation.spearmanRankCorrelation.toFixed(2) : "—"],
   ].map(function (kv) { return '<div class="kpi"><b>' + kv[1] + "</b><span>" + kv[0] + "</span></div>"; }).join("");
 
   // ---------- spotlight ----------
@@ -156,7 +157,8 @@
       '<div class="eqresult">= ' + fmt$(r.impliedUsd) + " implied launch value</div>" +
       '<div class="band"><div class="track"><div class="range" style="left:0;width:100%"></div><div class="base" style="left:' + baseLeft + '%"></div></div>' +
       '<div class="lbls"><span>Low scenario ' + fmt$(r.impliedLowUsd) + '</span><span>Base ' + fmt$(r.impliedUsd) + '</span><span>High scenario ' + fmt$(r.impliedHighUsd) + "</span></div></div>" +
-      '<p class="mut">Scenario band from the peer interquartile range. Airdrop pool scenario: ' + fmt$(r.expectedAirdropUsd) + " if " + r.airdropPct + "% of the launch value were allocated to the community.</p></section>" +
+      '<p class="mut">Scenario band from the peer interquartile range. Airdrop pool scenario: ' + fmt$(r.expectedAirdropUsd) + " if " + r.airdropPct + "% of the launch value were allocated to the community.</p>" +
+      (r.evPer100 ? '<table class="mini"><thead><tr><th>Your share of the airdrop pool</th><th class="num">0.001%</th><th class="num">0.01%</th><th class="num">0.1%</th></tr></thead><tbody><tr><td>Scenario value of that share</td><td class="num">' + fmt$(r.evPer100.pool_share_0_001pct) + '</td><td class="num">' + fmt$(r.evPer100.pool_share_0_01pct) + '</td><td class="num">' + fmt$(r.evPer100.pool_share_0_1pct) + "</td></tr></tbody></table>" : "") + "</section>" +
       '<section class="panel"><h3>Radar score breakdown</h3>' +
       parts.map(function (x) { return '<div class="sbar"><span>' + x[0] + '</span><span class="track"><span class="fill" style="display:block;width:' + Math.round((x[1] / x[2]) * 100) + '%"></span></span><span>' + x[1] + "/" + x[2] + "</span></div>"; }).join("") +
       (r.signals.length ? '<h3>Signals</h3><p>' + r.signals.map(function (s) { return '<span class="chip">' + esc(s) + "</span> "; }).join("") + "</p>" : "") +
@@ -191,6 +193,12 @@
         return "<tr><td>" + esc(c.category) + '</td><td class="num">' + c.peers + '</td><td class="num">' + c.medianMcapTvl.toFixed(2) + '×</td><td class="num">' + c.p25.toFixed(2) + "–" + c.p75.toFixed(2) + '×</td><td class="num"><b>' + c.multiple.toFixed(2) + "×</b></td><td>" +
           esc(c.peerNames.slice(0, 3).map(function (x) { return x.name; }).join(", ")) + "</td></tr>";
       }).join("") + "</tbody></table>";
+    if (meta.validation && $("m-validation")) {
+      var v = meta.validation;
+      $("m-validation").innerHTML =
+        "<p>The model was backtested leave-one-out on <b>" + v.peersTested + " tokenized peers</b>: each peer was valued as if it were pre-token, with the multiple calibrated on all other peers, and the prediction compared with its recorded market cap. " +
+        "Rank correlation (Spearman) <b>" + v.spearmanRankCorrelation.toFixed(2) + "</b> — the ordering carries real signal. Point values are wide by nature: median prediction is within a factor of <b>" + v.medianFactorError.toFixed(1) + "×</b> of the recorded cap, <b>" + v.within2xPct + "%</b> land within 2×, and the low–high scenario band contains the recorded cap for <b>" + v.bandCoveragePct + "%</b> of peers. That is exactly why every row shows a band, not a single promised number.</p>";
+    }
     $("m-live").innerHTML =
       '<table class="mini"><thead><tr><th>Protocol</th><th>Symbol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">mcap/TVL</th></tr></thead><tbody>' +
       meta.livePeers.map(function (p) {

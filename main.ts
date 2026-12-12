@@ -268,7 +268,7 @@ function loadSnapshot(): Snapshot {
 // pool is a scenario, implied value x an assumed community allocation for the category,
 // always labelled as an assumption. The snapshot records no fees, so no fee term is used.
 
-const MODEL_VERSION = "radar-2";
+const MODEL_VERSION = "radar-3";
 const PEER_MIN_TVL = 5_000_000;
 const RATIO_MIN = 0.02;
 const RATIO_MAX = 2.5;
@@ -366,6 +366,60 @@ function calibrate(snapshot: Snapshot): {
     });
   }
   return { byCategory, global, peers };
+}
+
+
+// ---------- leave-one-out validation ----------
+// The model is tested on the snapshot's own tokenized peers: each peer is valued as if it
+// were pre-token, with the category multiple calibrated on every OTHER peer, and the
+// prediction is compared with its recorded market cap. This is the honest error bar a
+// reader should attach to every implied value on the board.
+function validateModel(snapshot: Snapshot, calibration: ReturnType<typeof calibrate>) {
+  if (snapshot.sample) return null; // sample market caps are placeholders, not evidence
+  const peers = calibration.peers;
+  const errors: number[] = [];
+  const predictions: number[] = [];
+  const actuals: number[] = [];
+  let within2x = 0, bandHits = 0, tested = 0;
+  const byCat = new Map<string, Peer[]>();
+  for (const p of peers) { const l = byCat.get(p.category) ?? []; l.push(p); byCat.set(p.category, l); }
+  const allRatios = peers.map((p) => p.ratio).sort((a, b) => a - b);
+  const gMed = quantile(allRatios, 0.5), gP25 = quantile(allRatios, 0.25), gP75 = quantile(allRatios, 0.75);
+  const clampMult = (m: number) => Math.min(MULTIPLE_MAX, Math.max(MULTIPLE_MIN, m));
+  for (const peer of peers) {
+    const others = (byCat.get(peer.category) ?? []).filter((x) => x.slug !== peer.slug);
+    let mult: number, lo: number, hi: number;
+    if (others.length > 0) {
+      const ratios = others.map((x) => x.ratio).sort((a, b) => a - b);
+      const w = others.length / (others.length + SHRINK_K);
+      mult = clampMult(w * quantile(ratios, 0.5) + (1 - w) * gMed);
+      lo = clampMult(w * quantile(ratios, 0.25) + (1 - w) * gP25);
+      hi = clampMult(w * quantile(ratios, 0.75) + (1 - w) * gP75);
+    } else { mult = clampMult(gMed); lo = clampMult(gP25); hi = clampMult(gP75); }
+    const predicted = peer.tvl_usd * mult;
+    const actual = peer.mcap_usd;
+    if (actual <= 0 || predicted <= 0) continue;
+    tested++;
+    predictions.push(predicted);
+    actuals.push(actual);
+    errors.push(Math.abs(Math.log10(predicted / actual)));
+    if (predicted / actual >= 0.5 && predicted / actual <= 2) within2x++;
+    if (actual >= peer.tvl_usd * lo && actual <= peer.tvl_usd * hi) bandHits++;
+  }
+  errors.sort((a, b) => a - b);
+  const rankOf = (vals: number[]) => { const order = vals.map((v, i) => [v, i] as const).sort((a, b) => a[0] - b[0]); const r = new Array(vals.length).fill(0); order.forEach(([, i], rank) => { r[i] = rank; }); return r; };
+  const rp = rankOf(predictions), ra = rankOf(actuals);
+  const d2 = rp.reduce((acc, v, i) => acc + (v - ra[i]) ** 2, 0);
+  const spearman = tested > 2 ? 1 - (6 * d2) / (tested * (tested * tested - 1)) : 0;
+  return {
+    spearmanRankCorrelation: round4(spearman),
+    peersTested: tested,
+    medianLog10Error: round4(quantile(errors, 0.5)),
+    medianFactorError: round4(Math.pow(10, quantile(errors, 0.5))),
+    within2xPct: tested ? Math.round((within2x / tested) * 100) : 0,
+    bandCoveragePct: tested ? Math.round((bandHits / tested) * 100) : 0,
+    note: "Leave-one-out test on the snapshot's tokenized peers: each peer valued as if pre-token with the multiple calibrated on all other peers, prediction vs recorded market cap.",
+  };
 }
 
 function calibrationFor(category: string | null, byCategory: Map<string, Calibration>, global: Calibration): Calibration {
@@ -580,6 +634,8 @@ interface BoardRow {
   farm_gas_usd: number;
   farm_weeks: number;
   expected_airdrop_usd: number;
+  peer_evidence: { name: string; ratio: number; mcap_usd: number }[];
+  ev_per_100_usd: { pool_share_0_001pct: number; pool_share_0_01pct: number; pool_share_0_1pct: number };
   confidence: "high" | "medium" | "low";
   why_tokenless: string;
   signals: string[];
@@ -690,6 +746,12 @@ function buildBoard(snapshot: Snapshot): { board: BoardRow[]; calibration: Retur
     farm_gas_usd: s.plan.gasUsd,
     farm_weeks: s.plan.weeks,
     expected_airdrop_usd: Math.round((s.implied * s.airdropPct) / 100),
+    peer_evidence: s.cal.peerNames.map((x) => ({ name: x.name, ratio: round4(x.ratio), mcap_usd: x.mcap_usd })),
+    ev_per_100_usd: {
+      pool_share_0_001pct: Math.round(((s.implied * s.airdropPct) / 100) * 0.00001),
+      pool_share_0_01pct: Math.round(((s.implied * s.airdropPct) / 100) * 0.0001),
+      pool_share_0_1pct: Math.round(((s.implied * s.airdropPct) / 100) * 0.001),
+    },
     confidence: s.confidence,
     why_tokenless: s.why,
     signals: s.signals,
@@ -789,6 +851,7 @@ function main(): void {
     method:
       "Implied launch value = TVL x category multiple x growth factor x maturity factor. The multiple is the median market-cap/TVL of the snapshot's own tokenized peers in the category (winsorized, shrunk toward the snapshot median), the growth factor is 1 + clamp(7-day TVL change, -40%, +80%) x 0.5, and the maturity factor rises from 0.85 to 1.15 over three years run with no token. Low/high scenarios use the peer quartiles. The radar score blends value percentile (30), momentum percentile (25), TVL scale (20), maturity (15) and chain spread (10).",
     calibration: calibrationTable,
+    validation: validateModel(snapshot, calibration),
     livePeers: calibration.peers.slice(0, 30).map((p) => ({
       name: p.name,
       symbol: p.symbol,
@@ -830,6 +893,8 @@ function main(): void {
     peerMedian: r.model.peer_median_mcap_tvl,
     airdropPct: r.model.airdrop_share_pct,
     expectedAirdropUsd: r.expected_airdrop_usd,
+    peerEvidence: r.peer_evidence,
+    evPer100: r.ev_per_100_usd,
     radarScore: r.model.radar_score,
     scoreParts: r.model.score_parts,
     farmPlan: r.farm_steps,
